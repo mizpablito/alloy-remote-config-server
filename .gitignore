@@ -25,3 +25,16 @@ main
 alloy_remote_config_server
 alloy-remote-config-server
 dist
+
+
+# Environment files
+.env
+.env.*
+!.env.template
+
+# IDE
+.idea
+.vscode
+*.swp
+*.swo
+*~

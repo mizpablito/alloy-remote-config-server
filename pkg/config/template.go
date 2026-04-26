@@ -2,15 +2,13 @@ package config
 
 import (
 	"html/template"
-	"io/ioutil"
+	"log"
+	"os"
 	"path/filepath"
 	"strings"
 )
 
-var (
-	templates              = make(map[string]*template.Template)
-	globalStorage *Storage = nil
-)
+var templates = make(map[string]*template.Template)
 
 func LoadTemplates(path string) error {
 	files, err := filepath.Glob(filepath.Join(path, "*.conf.tmpl"))
@@ -19,7 +17,7 @@ func LoadTemplates(path string) error {
 	}
 
 	for _, file := range files {
-		content, err := ioutil.ReadFile(file)
+		content, err := os.ReadFile(file)
 		if err != nil {
 			return err
 		}
@@ -29,11 +27,11 @@ func LoadTemplates(path string) error {
 			return err
 		}
 		trimmedName := strings.TrimSuffix(fullName, ".conf.tmpl")
+		if _, exists := templates[trimmedName]; exists {
+			log.Printf("Warning: Template '%s' already loaded, overwriting with %s", trimmedName, file)
+		}
 		templates[trimmedName] = tmpl
 	}
-
-	// Update metrics
-	activeTemplates.Set(float64(len(templates)))
 
 	return nil
 }
