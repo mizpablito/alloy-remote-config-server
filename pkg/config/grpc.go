@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"strings"
-	"time"
 
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/h2c"
@@ -32,41 +31,43 @@ func (ImplementedCollectorServiceHandler) GetConfig(
 	attributes := req.Msg.GetLocalAttributes()
 	metadata := Metadata{Id: configID, Attributes: attributes}
 
-	templateName, ok := attributes["template"]
+	// Get template names (supports comma-separated list)
+	templateNamesStr, ok := attributes["templates"]
 	if !ok {
-		templateName = "default"
+		// Fall back to single template attribute
+		templateNamesStr, ok = attributes["template"]
+		if !ok {
+			templateNamesStr = "default"
+		}
 	}
 
-	// Record request
-	configRequestsTotal.WithLabelValues(templateName, "started").Inc()
+	// Parse comma-separated template names
+	templateNames := strings.Split(templateNamesStr, ",")
 
-	tmpl, ok := templates[templateName]
-	if !ok {
-		configRequestsTotal.WithLabelValues(templateName, "error_template_not_found").Inc()
-		return nil, fmt.Errorf("Template %s not found", templateName)
-	}
+	// Log which templates are being served
+	log.Printf("GetConfig: %v using templates: %s", configID, strings.Join(templateNames, ", "))
 
-	// Measure render duration
-	start := time.Now()
+	// Build config from all templates
 	var resolvedConfig strings.Builder
-	err := tmpl.Execute(&resolvedConfig, metadata)
-	duration := time.Since(start).Seconds()
-	renderDuration.WithLabelValues(templateName).Observe(duration)
+	for i, name := range templateNames {
+		name = strings.TrimSpace(name)
+		tmpl, ok := templates[name]
+		if !ok {
+			return nil, fmt.Errorf("Template %s not found", name)
+		}
 
-	if err != nil {
-		configRequestsTotal.WithLabelValues(templateName, "error_render_failed").Inc()
-		return nil, err
+		// Add separator between templates
+		if i > 0 {
+			resolvedConfig.WriteString("\n\n")
+		}
+
+		err := tmpl.Execute(&resolvedConfig, metadata)
+		if err != nil {
+			return nil, err
+		}
 	}
 
-	result := resolvedConfig.String()
-
-	// Update metrics
-	configRequestsTotal.WithLabelValues(templateName, "success").Inc()
-	templateRendersTotal.WithLabelValues(templateName).Inc()
-	lastRenderTimestamp.WithLabelValues(templateName, configID).SetToCurrentTime()
-
-	globalStorage.Set(configID, result)
-	res := connect.NewResponse(&v1.GetConfigResponse{Content: result})
+	res := connect.NewResponse(&v1.GetConfigResponse{Content: resolvedConfig.String()})
 	return res, nil
 }
 
@@ -75,7 +76,7 @@ func (ImplementedCollectorServiceHandler) RegisterCollector(
 	req *connect.Request[v1.RegisterCollectorRequest],
 ) (*connect.Response[v1.RegisterCollectorResponse], error) {
 	configID := req.Msg.GetId()
-	log.Printf("Register: %v [not used - agents are registered by getConfig call]", configID)
+	log.Printf("Register: %v", configID)
 	res := connect.NewResponse(&v1.RegisterCollectorResponse{})
 	return res, nil
 }
@@ -85,7 +86,7 @@ func (ImplementedCollectorServiceHandler) UnregisterCollector(
 	req *connect.Request[v1.UnregisterCollectorRequest],
 ) (*connect.Response[v1.UnregisterCollectorResponse], error) {
 	configID := req.Msg.GetId()
-	log.Printf("Unregister: %v [not used - agents are unregistered once not accessed for long time]", configID)
+	log.Printf("Unregister: %v", configID)
 	res := connect.NewResponse(&v1.UnregisterCollectorResponse{})
 	return res, nil
 }
